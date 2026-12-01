@@ -69,6 +69,9 @@ type seatJSON struct {
 type server struct {
 	reg         *registry.Registry
 	channels    *channel.Store
+	rooms       *channel.Store
+	roomsDir    string
+	entropy     io.Reader
 	mu          sync.Mutex
 	mux         *http.ServeMux
 	cleanupDue  bool
