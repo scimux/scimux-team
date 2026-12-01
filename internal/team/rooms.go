@@ -117,3 +117,15 @@ func effectiveAccess(serverID, seat string, info channel.Info) int {
 	}
 	return acc
 }
+
+// Seams for the S2 red commit. Tests replace them to force a failure a
+// healthy store will not produce.
+var (
+	putRoomTitle = func(st *channel.Store, owner, chat, title string) (channel.Info, error) {
+		return channel.Info{}, nil
+	}
+	setRoomMembers = func(st *channel.Store, owner, chat string, members []channel.Member) (channel.Info, error) {
+		return channel.Info{}, nil
+	}
+	writeStampsFile = func(dir string, data []byte) error { return nil }
+)
