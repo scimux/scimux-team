@@ -625,3 +625,14 @@ func sweepRooms(st *channel.Store, serverID string, active func(string) bool) er
 // ensureGeneralRoom is the start-up call that creates general. A test replaces
 // it to stop the server at start-up.
 var ensureGeneralRoom = ensureGeneral
+
+// roomLimits are the -room-* flags (G1b item 1). Stubs for the red commit.
+type roomLimits struct {
+	logMiB, blobMiB, blobs, rooms int
+}
+
+func defaultRoomLimits() roomLimits { return roomLimits{} }
+
+func (l roomLimits) validate() error { return nil }
+
+func roomStoreOptions(l roomLimits) channel.Options { return channel.Options{} }
