@@ -105,6 +105,24 @@ func newGroupID(r io.Reader) (string, error) {
 	}
 }
 
+// newFreeGroupID draws group IDs until one is not the chat ID of a room the
+// server has. A room that cannot be read at that ID is an error, not a free ID.
+func newFreeGroupID(rs *channel.Store, serverID string, r io.Reader) (string, error) {
+	for {
+		id, err := newGroupID(r)
+		if err != nil {
+			return "", err
+		}
+		_, err = rs.Meta(serverID, id)
+		if errors.Is(err, channel.ErrNotFound) {
+			return id, nil
+		}
+		if err != nil {
+			return "", err
+		}
+	}
+}
+
 // validRoomTitle applies the group title rule: 1 to 80 bytes of UTF-8, no
 // control character, no leading or trailing space.
 func validRoomTitle(title string) bool {
@@ -490,7 +508,7 @@ func (s *server) createRoom(w http.ResponseWriter, r *http.Request) {
 		if err := checkRoomTitle(rs, serverID, req.Title, ""); err != nil {
 			return err
 		}
-		id, err := newGroupID(s.entropy)
+		id, err := newFreeGroupID(rs, serverID, s.entropy)
 		if err != nil {
 			return err
 		}
