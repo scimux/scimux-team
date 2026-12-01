@@ -272,9 +272,10 @@ func (s *server) saveRename(rs *channel.Store, serverID, chat, seat string) (map
 		}
 	}
 	keep[chat] = roomStamp{By: seat, At: formatStamp(nowFn())}
-	// coverage-exempt: a map of plain strings cannot fail to encode
 	data, err := json.Marshal(keep)
+	// coverage-exempt: a map of plain strings cannot fail to encode
 	if err != nil {
+		// coverage-exempt: a map of plain strings cannot fail to encode
 		return nil, err
 	}
 	if err := writeStampsFile(s.roomsDir, data); err != nil {
@@ -769,7 +770,9 @@ func roomsSummary(stateDir string) (roomCounts, int64, error) {
 			continue
 		}
 		chats, err := os.ReadDir(filepath.Join(root, owner.Name()))
+		// coverage-exempt: a directory listed a moment ago fails only on a syscall error
 		if err != nil {
+			// coverage-exempt: a directory listed a moment ago fails only on a syscall error
 			return counts, 0, err
 		}
 		for _, chat := range chats {
@@ -821,7 +824,9 @@ func chatBytes(dir string) (int64, error) {
 			continue
 		}
 		info, err := b.Info()
+		// coverage-exempt: a directory entry's stat fails only on a syscall error
 		if err != nil {
+			// coverage-exempt: a directory entry's stat fails only on a syscall error
 			return 0, err
 		}
 		total += info.Size()

@@ -61,6 +61,21 @@ func TestUsageIsExactAndSurvivesARestart(t *testing.T) {
 	}
 }
 
+func TestUsageFailsWhenTheFirstScanCannotRead(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := os.RemoveAll(filepath.Join(dir, "channels")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Usage(strings.Repeat("c", 32), "c2"); err == nil {
+		t.Fatal("a channels directory that is gone fails the first scan")
+	}
+}
+
 func TestUsageRefusesWhatItCannotReadExactly(t *testing.T) {
 	dir := t.TempDir()
 	s, err := Open(dir, Options{})
