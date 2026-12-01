@@ -381,6 +381,29 @@ func (s *server) capableSeats() []string {
 	return out
 }
 
+// roomFunc is the body of a room route. It runs under the handler mutex, after
+// the caller is authenticated and the rooms store is found.
+type roomFunc func(seat registry.Seat, rs *channel.Store, serverID string) error
+
+// roomPreamble is what every room route does first: authenticate the caller,
+// find the rooms store, then run fn. The caller holds the handler mutex.
+func (s *server) roomPreamble(r *http.Request, fn roomFunc) error {
+	seat, err := authedSeat(s.reg, r)
+	if err != nil {
+		return err
+	}
+	rs, serverID, err := s.roomStore()
+	if err != nil {
+		return err
+	}
+	return fn(seat, rs, serverID)
+}
+
+// roomCall runs fn under the handler mutex with the room preamble.
+func (s *server) roomCall(r *http.Request, fn roomFunc) error {
+	return s.withRegistry(func() error { return s.roomPreamble(r, fn) })
+}
+
 // authOnly runs authentication before a body is read.
 func (s *server) authOnly(w http.ResponseWriter, r *http.Request) bool {
 	err := s.withRegistry(func() error {
@@ -397,11 +420,7 @@ func (s *server) authOnly(w http.ResponseWriter, r *http.Request) bool {
 // roomCheck runs visibility and permission for a group that the caller may
 // rename. It answers before any body is read.
 func (s *server) roomCheck(w http.ResponseWriter, r *http.Request, chat string) bool {
-	err := s.withRegistry(func() error {
-		_, serverID, err := s.roomStore()
-		if err != nil {
-			return err
-		}
+	err := s.roomCall(r, func(_ registry.Seat, _ *channel.Store, serverID string) error {
 		if _, err := s.gate(r, serverID, chat, needRead, false); err != nil {
 			return err
 		}
@@ -426,57 +445,51 @@ func (s *server) listRooms(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			return errNotFound
 		}
-		seat, err := authedSeat(s.reg, r)
-		if err != nil {
-			return err
-		}
-		rs, serverID, err := s.roomStore()
-		if err != nil {
-			return err
-		}
-		infos, err := rs.List(serverID)
-		if err != nil {
-			return err
-		}
-		seats := s.seatCount()
-		out := []roomEntry{}
-		for _, info := range infos {
-			kind := kindOf(info.Chat)
-			if kind == kindDirect {
-				continue
+		return s.roomPreamble(r, func(seat registry.Seat, rs *channel.Store, serverID string) error {
+			infos, err := rs.List(serverID)
+			if err != nil {
+				return err
 			}
-			count := len(info.Members)
-			if kind == kindGeneral {
-				count = seats
-			}
-			joined := effectiveAccess(serverID, seat.ID, info) != accessNone
-			entry := roomEntry{
-				Chat:        info.Chat,
-				Title:       info.Title,
-				Kind:        kind,
-				CreatedAt:   formatStamp(info.Created),
-				MemberCount: count,
-				Joined:      joined,
-			}
-			if joined {
-				u, err := roomUsageOf(rs, serverID, info.Chat)
-				if err != nil {
-					return err
+			seats := s.seatCount()
+			out := []roomEntry{}
+			for _, info := range infos {
+				kind := kindOf(info.Chat)
+				if kind == kindDirect {
+					continue
 				}
-				entry.Usage = usageOf(u)
+				count := len(info.Members)
+				if kind == kindGeneral {
+					count = seats
+				}
+				joined := effectiveAccess(serverID, seat.ID, info) != accessNone
+				entry := roomEntry{
+					Chat:        info.Chat,
+					Title:       info.Title,
+					Kind:        kind,
+					CreatedAt:   formatStamp(info.Created),
+					MemberCount: count,
+					Joined:      joined,
+				}
+				if joined {
+					u, err := roomUsageOf(rs, serverID, info.Chat)
+					if err != nil {
+						return err
+					}
+					entry.Usage = usageOf(u)
+				}
+				out = append(out, entry)
 			}
-			out = append(out, entry)
-		}
-		sort.Slice(out, func(i, j int) bool {
-			gi, gj := out[i].Kind == kindGeneral, out[j].Kind == kindGeneral
-			if gi != gj {
-				return gi
-			}
-			li, lj := strings.ToLower(out[i].Title), strings.ToLower(out[j].Title)
-			return li < lj || (li == lj && out[i].Chat < out[j].Chat)
+			sort.Slice(out, func(i, j int) bool {
+				gi, gj := out[i].Kind == kindGeneral, out[j].Kind == kindGeneral
+				if gi != gj {
+					return gi
+				}
+				li, lj := strings.ToLower(out[i].Title), strings.ToLower(out[j].Title)
+				return li < lj || (li == lj && out[i].Chat < out[j].Chat)
+			})
+			resp = roomsResp{Rooms: out, CapableSeats: s.capableSeats()}
+			return nil
 		})
-		resp = roomsResp{Rooms: out, CapableSeats: s.capableSeats()}
-		return nil
 	})
 	s.finish(w, err, http.StatusOK, resp)
 }
@@ -492,15 +505,7 @@ func (s *server) createRoom(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var view channelView
-	err := s.withRegistry(func() error {
-		seat, err := authedSeat(s.reg, r)
-		if err != nil {
-			return err
-		}
-		rs, serverID, err := s.roomStore()
-		if err != nil {
-			return err
-		}
+	err := s.roomCall(r, func(seat registry.Seat, rs *channel.Store, serverID string) error {
 		if !validRoomTitle(req.Title) {
 			return channel.ErrInvalid
 		}
@@ -516,10 +521,7 @@ func (s *server) createRoom(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		view, err = s.roomView(info, seat.ID, loadStamps(s.roomsDir))
-		if err != nil {
-			return err
-		}
-		return nil
+		return err
 	})
 	s.finish(w, err, http.StatusCreated, view)
 }
@@ -536,11 +538,10 @@ func (s *server) renameRoom(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var view channelView
-	err := s.withRegistry(func() error {
+	err := s.roomCall(r, func(_ registry.Seat, rs *channel.Store, serverID string) error {
 		// roomCheck already ran the store, visibility and kind checks for this
 		// request. The gate runs again, because the seat may be revoked while
 		// the body is read.
-		rs, serverID := s.rooms, s.reg.Server().ID
 		g, err := s.gate(r, serverID, chat, needRead, false)
 		if err != nil {
 			return err
@@ -559,10 +560,7 @@ func (s *server) renameRoom(w http.ResponseWriter, r *http.Request) {
 		// rename (D-d, F2). Without a stamp the view carries no renamed_by.
 		stamps, _ := s.saveRename(rs, serverID, chat, g.seat.ID)
 		view, err = s.roomView(info, g.seat.ID, stamps)
-		if err != nil {
-			return err
-		}
-		return nil
+		return err
 	})
 	s.finish(w, err, http.StatusOK, view)
 }
@@ -572,17 +570,9 @@ func (s *server) renameRoom(w http.ResponseWriter, r *http.Request) {
 func (s *server) joinRoom(w http.ResponseWriter, r *http.Request) {
 	chat := r.PathValue("chat")
 	var view channelView
-	err := s.withRegistry(func() error {
-		seat, err := authedSeat(s.reg, r)
-		if err != nil {
-			return err
-		}
+	err := s.roomCall(r, func(seat registry.Seat, rs *channel.Store, serverID string) error {
 		if !validChatID(chat) {
 			return channel.ErrInvalid
-		}
-		rs, serverID, err := s.roomStore()
-		if err != nil {
-			return err
 		}
 		info, err := rs.Get(serverID, chat)
 		if errors.Is(err, channel.ErrNotFound) {
@@ -604,10 +594,7 @@ func (s *server) joinRoom(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		view, err = s.roomView(info, seat.ID, loadStamps(s.roomsDir))
-		if err != nil {
-			return err
-		}
-		return nil
+		return err
 	})
 	s.finish(w, err, http.StatusOK, view)
 }
@@ -618,17 +605,9 @@ func (s *server) openDirect(w http.ResponseWriter, r *http.Request) {
 	other := r.PathValue("seat")
 	var view channelView
 	status := http.StatusOK
-	err := s.withRegistry(func() error {
-		seat, err := authedSeat(s.reg, r)
-		if err != nil {
-			return err
-		}
+	err := s.roomCall(r, func(seat registry.Seat, rs *channel.Store, serverID string) error {
 		if !validID(other) {
 			return channel.ErrInvalid
-		}
-		rs, serverID, err := s.roomStore()
-		if err != nil {
-			return err
 		}
 		peer, ok := s.reg.Seat(other)
 		if !ok {
@@ -649,10 +628,7 @@ func (s *server) openDirect(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		view, err = s.roomView(info, seat.ID, loadStamps(s.roomsDir))
-		if err != nil {
-			return err
-		}
-		return nil
+		return err
 	})
 	s.finish(w, err, status, view)
 }
