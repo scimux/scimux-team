@@ -92,9 +92,8 @@ func (s *server) deleteMembership(w http.ResponseWriter, r *http.Request) {
 		if g.seat.ID == owner {
 			return errForbidden
 		}
-		// General and direct chats cannot be left (D-e).
-		if owner == s.reg.Server().ID && kindOf(chat) != kindGroup {
-			return errForbidden
+		if owner == s.reg.Server().ID {
+			return s.leaveRoom(g, chat)
 		}
 		return s.storeFor(owner).RemoveMember(owner, chat, g.seat.ID)
 	})

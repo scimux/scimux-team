@@ -39,6 +39,10 @@ type channelView struct {
 	MirrorLast   uint64            `json:"mirror_last"`
 	CommentsLast uint64            `json:"comments_last"`
 	Members      *[]channel.Member `json:"members,omitempty"`
+	// Rooms only (plan §2.2, D-g). Ordinary channels never set them.
+	Kind      string `json:"kind,omitempty"`
+	RenamedBy string `json:"renamed_by,omitempty"`
+	RenamedAt string `json:"renamed_at,omitempty"`
 }
 
 type channelsResp struct {
@@ -93,6 +97,13 @@ func (s *server) listChannels(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, info := range all {
 			views = append(views, channelViewOf(info, accessName(accessOf(g.seat.ID, info))))
+		}
+		if wantRooms(r) {
+			rooms, err := s.roomViews(g.seat.ID)
+			if err != nil {
+				return err
+			}
+			views = append(views, rooms...)
 		}
 		return nil
 	})

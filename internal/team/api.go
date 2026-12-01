@@ -109,6 +109,11 @@ func newHandler(reg *registry.Registry) *server {
 	mux.HandleFunc("POST /v1/channels/{owner}/{chat}/mirror", s.postMirror)
 	mux.HandleFunc("GET /v1/channels/{owner}/{chat}/comments", s.getComments)
 	mux.HandleFunc("POST /v1/channels/{owner}/{chat}/comments", s.postComments)
+	mux.HandleFunc("GET /v1/rooms", s.listRooms)
+	mux.HandleFunc("POST /v1/rooms", s.createRoom)
+	mux.HandleFunc("PUT /v1/rooms/{chat}", s.renameRoom)
+	mux.HandleFunc("PUT /v1/rooms/{chat}/membership", s.joinRoom)
+	mux.HandleFunc("PUT /v1/direct/{seat}", s.openDirect)
 	mux.HandleFunc("/", s.notFound)
 	s.mux = mux
 	return s
@@ -360,6 +365,8 @@ func writeMapped(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusInsufficientStorage, "quota")
 	case errors.Is(err, errUnknownMember):
 		writeError(w, http.StatusUnprocessableEntity, "unknown_member")
+	case errors.Is(err, errTitleTaken):
+		writeError(w, http.StatusConflict, "title_taken")
 	default:
 		writeError(w, http.StatusInternalServerError, "internal")
 	}
