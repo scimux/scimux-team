@@ -46,6 +46,7 @@ var (
 // them to fail startup before the listener binds.
 var (
 	openChannelStore = channel.Open
+	openRoomStore    = channel.Open
 	reconcileStore   = func(st *channel.Store, active func(string) bool) error {
 		return st.Reconcile(active)
 	}
@@ -370,6 +371,17 @@ func serve(parent context.Context, addr, stateFlag, name string, stdout, stderr 
 		return ioErr(err)
 	}
 	defer ch.Close()
+	roomsDir := filepath.Join(dir, "rooms")
+	if err := os.MkdirAll(roomsDir, 0o700); err != nil {
+		return ioErr(err)
+	}
+	// Rooms draw from crypto/rand, not the test entropy seam, which the registry
+	// uses for its own identifiers.
+	rooms, err := openRoomStore(roomsDir, channel.Options{Now: nowFn})
+	if err != nil {
+		return ioErr(err)
+	}
+	defer rooms.Close()
 	lock, err := lockServer(dir)
 	if err != nil {
 		return err
@@ -383,12 +395,17 @@ func serve(parent context.Context, addr, stateFlag, name string, stdout, stderr 
 	}); err != nil {
 		return ioErr(err)
 	}
+	if err := ensureGeneral(rooms, reg.Server().ID); err != nil {
+		return ioErr(err)
+	}
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return fmt.Errorf("listen %s: %w", addr, err)
 	}
 	h := newHandler(reg)
 	h.channels = ch
+	h.rooms = rooms
+	h.roomsDir = roomsDir
 	srv := newHTTPServer(h)
 	if _, err := fmt.Fprintf(stdout, "scimux-team listening on http://%s\n", ln.Addr()); err != nil {
 		ln.Close()

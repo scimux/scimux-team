@@ -50,7 +50,7 @@ func (s *server) putBlob(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		var putErr error
-		created, putErr = s.channels.PutBlob(owner, chat, id, data)
+		created, putErr = s.storeFor(owner).PutBlob(owner, chat, id, data)
 		return putErr
 	})
 	status := http.StatusOK
@@ -78,7 +78,7 @@ func (s *server) getBlob(w http.ResponseWriter, r *http.Request) {
 		if !validBlobID(id) {
 			return channel.ErrInvalid
 		}
-		got, err := s.channels.GetBlob(owner, chat, id)
+		got, err := s.storeFor(owner).GetBlob(owner, chat, id)
 		if errors.Is(err, channel.ErrNotFound) {
 			return errNotFound
 		}

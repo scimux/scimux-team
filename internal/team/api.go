@@ -234,6 +234,7 @@ func (s *server) hello(w http.ResponseWriter, r *http.Request) {
 	})
 	if err == nil {
 		w.Header().Set("Scimux-Blob-Generation", "1")
+		w.Header().Set("Scimux-Rooms", "1")
 	}
 	s.finish(w, err, http.StatusOK, helloResp{
 		Protocol: 1,

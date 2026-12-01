@@ -114,7 +114,7 @@ func (s *server) putChannel(w http.ResponseWriter, r *http.Request) {
 		if _, err := s.gate(r, owner, chat, needOwner, true); err != nil {
 			return err
 		}
-		info, created, err := s.channels.Put(owner, chat, req.Title)
+		info, created, err := s.storeFor(owner).Put(owner, chat, req.Title)
 		if err != nil {
 			return err
 		}
@@ -141,7 +141,7 @@ func (s *server) deleteChannel(w http.ResponseWriter, r *http.Request) {
 		if values[0] != g.info.Generation {
 			return errStaleGeneration
 		}
-		return s.channels.Delete(owner, chat)
+		return s.storeFor(owner).Delete(owner, chat)
 	})
 	s.finish(w, err, http.StatusNoContent, nil)
 }
@@ -166,7 +166,7 @@ func (s *server) putMembers(w http.ResponseWriter, r *http.Request) {
 		if err := screenMembers(s.reg, owner, *req.Members); err != nil {
 			return err
 		}
-		info, err := s.channels.SetMembers(owner, chat, *req.Members)
+		info, err := s.storeFor(owner).SetMembers(owner, chat, *req.Members)
 		// A failure here is a store error. The view is discarded by finish.
 		view = channelViewOf(info, "owner")
 		return err
@@ -205,7 +205,7 @@ func (s *server) getLog(w http.ResponseWriter, r *http.Request, kind channel.Log
 		if err != nil {
 			return err
 		}
-		entries, last, more, err := s.channels.Read(owner, chat, kind, after)
+		entries, last, more, err := s.storeFor(owner).Read(owner, chat, kind, after)
 		resp = readResp{Generation: g.info.Generation, Entries: entries, Last: last, More: more}
 		return err
 	})
@@ -233,7 +233,7 @@ func (s *server) postLog(w http.ResponseWriter, r *http.Request, kind channel.Lo
 		if req.Generation != g.info.Generation {
 			return errStaleGeneration
 		}
-		results, last, err := s.channels.Append(owner, chat, kind, g.seat.ID, req.Entries)
+		results, last, err := s.storeFor(owner).Append(owner, chat, kind, g.seat.ID, req.Entries)
 		if err != nil {
 			return err
 		}
@@ -290,7 +290,8 @@ func (s *server) gate(r *http.Request, owner, chat string, need int, allowCreate
 	if !ok {
 		return gateResult{}, errUnauthorized
 	}
-	if s.channels == nil {
+	st := s.storeFor(owner)
+	if st == nil {
 		return gateResult{}, errNoChannels
 	}
 	if owner == "" {
@@ -300,7 +301,7 @@ func (s *server) gate(r *http.Request, owner, chat string, need int, allowCreate
 		return gateResult{}, channel.ErrInvalid
 	}
 	// Who can see the channel is decided from channel.json alone.
-	info, err := s.channels.Meta(owner, chat)
+	info, err := st.Meta(owner, chat)
 	if errors.Is(err, channel.ErrNotFound) {
 		if allowCreate && seat.ID == owner {
 			return gateResult{seat: seat}, nil
@@ -315,11 +316,11 @@ func (s *server) gate(r *http.Request, owner, chat string, need int, allowCreate
 		}
 		return gateResult{}, errNotFound
 	}
-	acc := accessOf(seat.ID, info)
+	acc := effectiveAccess(s.reg.Server().ID, seat.ID, info)
 	if acc == accessNone {
 		return gateResult{}, errNotFound
 	}
-	loaded, err := s.channels.Get(owner, chat)
+	loaded, err := st.Get(owner, chat)
 	if err != nil {
 		return gateResult{}, err
 	}
