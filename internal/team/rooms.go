@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -769,85 +768,26 @@ type roomCounts struct {
 }
 
 // roomsSummary counts the rooms under <state>/rooms and the bytes of their
-// logs and blobs. It only reads: it takes no lock and writes nothing, so it is
-// safe while a server holds the same state directory. A directory without
-// channel.json is not a room.
+// logs and blobs. The scan is the channel store's (ScanChats): read-only, so it
+// is safe while a server holds the same state directory. Team keeps only the
+// kind counting.
 func roomsSummary(stateDir string) (roomCounts, int64, error) {
 	var counts roomCounts
-	var total int64
-	root := filepath.Join(stateDir, "rooms", "channels")
-	owners, err := os.ReadDir(root)
-	if errors.Is(err, fs.ErrNotExist) {
-		return counts, 0, nil
-	}
+	chats, err := channel.ScanChats(filepath.Join(stateDir, "rooms", "channels"))
 	if err != nil {
 		return counts, 0, err
 	}
-	for _, owner := range owners {
-		if !owner.IsDir() {
-			continue
-		}
-		chats, err := os.ReadDir(filepath.Join(root, owner.Name()))
-		// coverage-exempt: a directory listed a moment ago fails only on a syscall error
-		if err != nil {
-			// coverage-exempt: a directory listed a moment ago fails only on a syscall error
-			return counts, 0, err
-		}
-		for _, chat := range chats {
-			dir := filepath.Join(root, owner.Name(), chat.Name())
-			if !chat.IsDir() {
-				continue
-			}
-			if _, err := os.Stat(filepath.Join(dir, "channel.json")); err != nil {
-				continue
-			}
-			switch kindOf(chat.Name()) {
-			case kindGeneral:
-				counts.General++
-			case kindGroup:
-				counts.Groups++
-			case kindDirect:
-				counts.Direct++
-			}
-			size, err := chatBytes(dir)
-			if err != nil {
-				return counts, 0, err
-			}
-			total += size
+	var total int64
+	for _, c := range chats {
+		total += c.Bytes
+		switch kindOf(c.Chat) {
+		case kindGeneral:
+			counts.General++
+		case kindGroup:
+			counts.Groups++
+		case kindDirect:
+			counts.Direct++
 		}
 	}
 	return counts, total, nil
-}
-
-// chatBytes sums the mirror and comments logs and the regular files of blobs/.
-// A chat without blobs/ has none.
-func chatBytes(dir string) (int64, error) {
-	var total int64
-	for _, name := range []string{"mirror.jsonl", "comments.jsonl"} {
-		info, err := os.Stat(filepath.Join(dir, name))
-		if err != nil {
-			return 0, err
-		}
-		total += info.Size()
-	}
-	blobs, err := os.ReadDir(filepath.Join(dir, "blobs"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return total, nil
-	}
-	if err != nil {
-		return 0, err
-	}
-	for _, b := range blobs {
-		if !b.Type().IsRegular() {
-			continue
-		}
-		info, err := b.Info()
-		// coverage-exempt: a directory entry's stat fails only on a syscall error
-		if err != nil {
-			// coverage-exempt: a directory entry's stat fails only on a syscall error
-			return 0, err
-		}
-		total += info.Size()
-	}
-	return total, nil
 }
