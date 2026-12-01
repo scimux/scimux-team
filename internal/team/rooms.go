@@ -338,7 +338,29 @@ type roomEntry struct {
 }
 
 type roomsResp struct {
-	Rooms []roomEntry `json:"rooms"`
+	Rooms        []roomEntry `json:"rooms"`
+	CapableSeats []string    `json:"capable_seats"`
+}
+
+// noteCapable remembers that seat asked for rooms (G1b item 4). The caller
+// holds the handler mutex.
+func (s *server) noteCapable(seat string) {
+	if s.capable == nil {
+		s.capable = map[string]bool{}
+	}
+	s.capable[seat] = true
+}
+
+// capableSeats lists the remembered seats that are still registered, sorted.
+func (s *server) capableSeats() []string {
+	out := []string{}
+	for seat := range s.capable {
+		if _, ok := s.reg.Seat(seat); ok {
+			out = append(out, seat)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // authOnly runs authentication before a body is read.
@@ -435,7 +457,7 @@ func (s *server) listRooms(w http.ResponseWriter, r *http.Request) {
 			li, lj := strings.ToLower(out[i].Title), strings.ToLower(out[j].Title)
 			return li < lj || (li == lj && out[i].Chat < out[j].Chat)
 		})
-		resp = roomsResp{Rooms: out}
+		resp = roomsResp{Rooms: out, CapableSeats: s.capableSeats()}
 		return nil
 	})
 	s.finish(w, err, http.StatusOK, resp)

@@ -76,6 +76,8 @@ type server struct {
 	mux         *http.ServeMux
 	cleanupDue  bool
 	cleanupSkip []string
+	// capable holds the seats that asked for rooms since start (G1b item 4).
+	capable map[string]bool
 }
 
 // beforeRegister, when set, runs after Refresh and before Register.

@@ -100,6 +100,7 @@ func (s *server) listChannels(w http.ResponseWriter, r *http.Request) {
 			views = append(views, channelViewOf(info, accessName(accessOf(g.seat.ID, info))))
 		}
 		if wantRooms(r) {
+			s.noteCapable(g.seat.ID)
 			rooms, err := s.roomViews(g.seat.ID)
 			if err != nil {
 				return err
