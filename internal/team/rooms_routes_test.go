@@ -108,7 +108,7 @@ func TestCreateRoomRules(t *testing.T) {
 	if room.Kind != kindGroup || room.Access != "write" || room.Owner != rp.serverID || room.Title != "seminar" || room.Generation == "" || kindOf(room.Chat) != kindGroup {
 		t.Fatalf("created room %+v", room)
 	}
-	if got := memberSet(room); len(got) != 1 || got[ada] != "write" {
+	if got := memberSet(room); len(got) != 1 || got[inst(0x11)] != "write" {
 		t.Fatalf("creator is the only member with write, got %v", got)
 	}
 	for _, title := range []string{"SEMINAR", "general"} {
@@ -134,6 +134,7 @@ func TestCreateRoomStoreFailuresAreInternal(t *testing.T) {
 	ada := rp.seat(t, 0x11, "ada")
 
 	restore := putRoomTitle
+	t.Cleanup(func() { putRoomTitle = restore })
 	putRoomTitle = func(*channel.Store, string, string, string) (channel.Info, error) {
 		return channel.Info{}, fmt.Errorf("disk")
 	}
@@ -141,6 +142,7 @@ func TestCreateRoomStoreFailuresAreInternal(t *testing.T) {
 	putRoomTitle = restore
 
 	restoreMembers := setRoomMembers
+	t.Cleanup(func() { setRoomMembers = restoreMembers })
 	setRoomMembers = func(*channel.Store, string, string, []channel.Member) (channel.Info, error) {
 		return channel.Info{}, fmt.Errorf("disk")
 	}
@@ -235,7 +237,7 @@ func TestChannelsRoomsQueryListsTheCallersRooms(t *testing.T) {
 		t.Fatalf("rooms after general are ordered by chat: %v", chats)
 	}
 	seen := roomsSeen(t, rp, ada)
-	if got := memberSet(seen[seminar.Chat]); got[ada] != "write" || got[ben] != "write" || len(got) != 2 {
+	if got := memberSet(seen[seminar.Chat]); got[inst(0x11)] != "write" || got[inst(0x22)] != "write" || len(got) != 2 {
 		t.Fatalf("every member sees the members: %v", got)
 	}
 	if _, ok := seen[generalChat]; !ok {
@@ -249,7 +251,7 @@ func TestChannelsRoomsQueryListsTheCallersRooms(t *testing.T) {
 		t.Fatal("general is visible to chen")
 	}
 	for _, c := range chenSeen {
-		if c.Kind == kindDirect && memberSet(c)[chen] == "" {
+		if c.Kind == kindDirect && memberSet(c)[inst(0x33)] == "" {
 			t.Fatal("chen sees a direct chat it is not in")
 		}
 	}
@@ -268,10 +270,10 @@ func TestRenameRoomStampsAndPersists(t *testing.T) {
 	if err := json.Unmarshal([]byte(callOK(t, rp.h, roomsPUT, path, ben, `{"title":"seminar 2"}`)), &renamed); err != nil {
 		t.Fatal(err)
 	}
-	if renamed.Title != "seminar 2" || renamed.RenamedBy != ben || !strings.HasSuffix(renamed.RenamedAt, "Z") {
+	if renamed.Title != "seminar 2" || renamed.RenamedBy != inst(0x22) || !strings.HasSuffix(renamed.RenamedAt, "Z") {
 		t.Fatalf("renamed %+v", renamed)
 	}
-	if got := roomsSeen(t, rp, ada)[room.Chat]; got.Title != "seminar 2" || got.RenamedBy != ben {
+	if got := roomsSeen(t, rp, ada)[room.Chat]; got.Title != "seminar 2" || got.RenamedBy != inst(0x22) {
 		t.Fatalf("ada sees the stamp: %+v", got)
 	}
 	if status, _, body := call(rp.h, roomsPUT, path, chen, `{"title":"nope"}`); status != http.StatusNotFound {
@@ -302,7 +304,7 @@ func TestRenameRoomStampsAndPersists(t *testing.T) {
 		t.Fatal(err)
 	}
 	rp.openRooms(t, channel.Options{})
-	if got := roomsSeen(t, rp, ada)[room.Chat]; got.RenamedBy != ben || got.Title != "SEMINAR 2" {
+	if got := roomsSeen(t, rp, ada)[room.Chat]; got.RenamedBy != inst(0x22) || got.Title != "SEMINAR 2" {
 		t.Fatalf("after a restart: %+v", got)
 	}
 }
@@ -325,7 +327,7 @@ func TestRenameStampFileIsDamageTolerant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := json.Unmarshal(data, &file); err != nil || file[room.Chat].By != ada {
+	if err := json.Unmarshal(data, &file); err != nil || file[room.Chat].By != inst(0x11) {
 		t.Fatalf("the next rename rewrites the file: %v %s", err, data)
 	}
 
@@ -337,6 +339,7 @@ func TestRenameStampFileIsDamageTolerant(t *testing.T) {
 	}
 
 	restore := writeStampsFile
+	t.Cleanup(func() { writeStampsFile = restore })
 	writeStampsFile = func(string, []byte) error { return fmt.Errorf("disk") }
 	expectInternal(t, rp.h, roomsPUT, "/v1/rooms/"+room.Chat, ada, `{"title":"seminar 3"}`)
 	writeStampsFile = restore
@@ -360,7 +363,7 @@ func TestStampsForDeletedRoomsAreDropped(t *testing.T) {
 	if err := json.Unmarshal(data, &file); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := file[gone.Chat]; ok || file[kept.Chat].By != ada {
+	if _, ok := file[gone.Chat]; ok || file[kept.Chat].By != inst(0x11) {
 		t.Fatalf("stamps after a deletion: %s", data)
 	}
 }
@@ -376,7 +379,7 @@ func TestJoinRoomIsIdempotentAndRefusesDirectAndUnknown(t *testing.T) {
 	if err := json.Unmarshal([]byte(callOK(t, rp.h, roomsPUT, path, ben, "")), &joined); err != nil {
 		t.Fatal(err)
 	}
-	if got := memberSet(joined); len(got) != 2 || got[ben] != "write" {
+	if got := memberSet(joined); len(got) != 2 || got[inst(0x22)] != "write" {
 		t.Fatalf("joined members %v", got)
 	}
 	callOK(t, rp.h, roomsPUT, path, ben, "")
@@ -412,12 +415,15 @@ func TestJoinRoomAtTheMemberLimitIsQuota(t *testing.T) {
 	if status, _, body := call(rp.h, roomsPUT, "/v1/rooms/"+room.Chat+"/membership", chen, ""); status != http.StatusInsufficientStorage || string(body) != `{"error":"quota"}` {
 		t.Fatalf("full room %d %s", status, body)
 	}
+	// A group with room to spare reaches the store, which can fail. ada is
+	// not a member of it, so the join has something to write.
+	fresh := roomCreate(t, rp, chen, "fresh")
 	restore := setRoomMembers
+	t.Cleanup(func() { setRoomMembers = restore })
 	setRoomMembers = func(*channel.Store, string, string, []channel.Member) (channel.Info, error) {
 		return channel.Info{}, fmt.Errorf("disk")
 	}
-	expectInternal(t, rp.h, roomsPUT, "/v1/rooms/"+room.Chat+"/membership", chen, "")
-	setRoomMembers = restore
+	expectInternal(t, rp.h, roomsPUT, "/v1/rooms/"+fresh.Chat+"/membership", ada, "")
 }
 
 func TestLeaveRoomLastLeaverDeletesIt(t *testing.T) {
@@ -474,8 +480,8 @@ func TestDirectChatsOpenForBothSidesAndTheSelf(t *testing.T) {
 	if v.Chat != want || v.Kind != kindDirect || len(memberSet(v)) != 2 {
 		t.Fatalf("direct view %+v", v)
 	}
-	if status, _, body := call(rp.h, roomsPUT, "/v1/direct/"+inst(0x11), ben, ""); status != http.StatusCreated {
-		t.Fatalf("from the other side, first time %d %s", status, body)
+	if status, _, body := call(rp.h, roomsPUT, "/v1/direct/"+inst(0x11), ben, ""); status != http.StatusOK || !strings.Contains(string(body), want) {
+		t.Fatalf("from the other side the chat exists: 200 with the same ID, got %d %s", status, body)
 	}
 	if status, _, _ := call(rp.h, roomsPUT, "/v1/direct/"+inst(0x22), ada, ""); status != http.StatusOK {
 		t.Fatalf("existing direct chat is 200 %d", status)
