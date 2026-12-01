@@ -107,7 +107,7 @@ func run(parent context.Context, args []string, version string, stdout, stderr i
 	fs.IntVar(&limits.logMiB, "room-log-mib", limits.logMiB, "limit of a group's comments log, in MiB")
 	fs.IntVar(&limits.blobMiB, "room-blob-mib", limits.blobMiB, "limit of a room's blobs, in MiB")
 	fs.IntVar(&limits.blobs, "room-blobs", limits.blobs, "most blobs in one room")
-	fs.IntVar(&limits.rooms, "rooms", limits.rooms, "most rooms (groups and direct chats) on the server")
+	fs.IntVar(&limits.rooms, "rooms", limits.rooms, "most rooms on the server, general included")
 	if err := fs.Parse(args); err != nil {
 		return usageErr(err)
 	}

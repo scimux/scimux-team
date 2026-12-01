@@ -40,7 +40,14 @@ scimux-team -state-dir ~/.scimux-team list --revoked
 scimux-team -state-dir ~/.scimux-team revoke <id-or-installation-id>
 scimux-team -state-dir ~/.scimux-team status
 scimux-team -state-dir ~/.scimux-team -json list
+scimux-team -state-dir ~/.scimux-team -room-log-mib 1024 -room-blob-mib 4096 -room-blobs 65536 -rooms 4096
 ```
+
+The four room limits apply at start only. Each must be at least 1.
+`-room-log-mib` limits the comments log of one room, in MiB (default 1024).
+`-room-blob-mib` limits the blob bytes of one room, in MiB (default 4096).
+`-room-blobs` limits the blobs of one room (default 65536). `-rooms` limits
+the rooms on the server, `general`, groups and direct chats together (default 4096).
 
 `issue` prints the plaintext code once on stdout and the non-secret id on
 stderr. With `-url` it prints the join link `URL/join#CODE` instead. `-url`
@@ -54,7 +61,10 @@ existing directory is used only when its permission bits are already `0700`;
 the tools do not change its mode.
 
 Beside `registry.jsonl` the state directory holds one directory per
-channel, `channels/<owner>/<chat>/`. That directory contains
+channel, `channels/<owner>/<chat>/`. Rooms (protocol section 10) live
+beside them in `rooms/channels/<server>/<chat>/`, with the rename stamps in
+`rooms/renames.json`. `status` counts the rooms and their bytes and reads
+the directory only. That directory contains
 `channel.json`, `mirror.jsonl`, `comments.jsonl` and `blobs/<id>`.
 `channel.json` is replaced through a temporary file and a rename. The
 two logs are append-only. A blob is one file of opaque bytes, named by
