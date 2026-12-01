@@ -579,3 +579,12 @@ func (s *server) openDirect(w http.ResponseWriter, r *http.Request) {
 	})
 	s.finish(w, err, status, view)
 }
+
+// sweepRooms is the rooms' share of reconcile (D-j). Stub for the S3 red commit.
+func sweepRooms(st *channel.Store, serverID string, active func(string) bool) error {
+	return nil
+}
+
+// ensureGeneralRoom is the start-up call that creates general. A test replaces
+// it to stop the server at start-up.
+var ensureGeneralRoom = ensureGeneral
