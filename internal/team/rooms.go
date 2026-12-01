@@ -767,3 +767,16 @@ func roomsSummary(stateDir string) (roomCounts, int64, error) {
 	}
 	return counts, total, nil
 }
+
+// capableName is the file of seats that asked for rooms (D2). It is written only
+// when a seat is first seen, and pruned on the sweep.
+const capableName = "capable.json"
+
+// red stubs for D2 (replaced in the green commit)
+func loadCapable(dir string) map[string]bool { return map[string]bool{} }
+
+func writeCapable(dir string, seats map[string]bool) error { return nil }
+
+func (s *server) restoreCapable(active func(string) bool) {}
+
+func (s *server) pruneCapable(active func(string) bool) {}
