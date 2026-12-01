@@ -661,3 +661,18 @@ func roomStoreOptions(l roomLimits) channel.Options {
 		MaxChannelsPerOwner: l.rooms,
 	}
 }
+
+// usageJSON is the usage object of a room (G1b item 2). Stub for the red commit.
+type usageJSON struct {
+	LogBytes  int64 `json:"log_bytes"`
+	LogMax    int64 `json:"log_max"`
+	BlobBytes int64 `json:"blob_bytes"`
+	BlobMax   int64 `json:"blob_max"`
+	Blobs     int   `json:"blobs"`
+	BlobsMax  int   `json:"blobs_max"`
+}
+
+// roomUsageOf reads a room's usage. A test replaces it to fail the read.
+var roomUsageOf = func(st *channel.Store, owner, chat string) (channel.Usage, error) {
+	return channel.Usage{}, nil
+}

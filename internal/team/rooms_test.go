@@ -25,6 +25,7 @@ type roomJSON struct {
 	Members    *[]channel.Member `json:"members"`
 	RenamedBy  string            `json:"renamed_by"`
 	RenamedAt  string            `json:"renamed_at"`
+	Usage      *usageJSON        `json:"usage"`
 }
 
 // mirrorGen is the part of a log answer the tests read: the generation.
