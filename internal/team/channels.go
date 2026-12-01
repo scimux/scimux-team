@@ -40,9 +40,10 @@ type channelView struct {
 	CommentsLast uint64            `json:"comments_last"`
 	Members      *[]channel.Member `json:"members,omitempty"`
 	// Rooms only (plan §2.2, D-g). Ordinary channels never set them.
-	Kind      string `json:"kind,omitempty"`
-	RenamedBy string `json:"renamed_by,omitempty"`
-	RenamedAt string `json:"renamed_at,omitempty"`
+	Kind      string     `json:"kind,omitempty"`
+	RenamedBy string     `json:"renamed_by,omitempty"`
+	RenamedAt string     `json:"renamed_at,omitempty"`
+	Usage     *usageJSON `json:"usage,omitempty"`
 }
 
 type channelsResp struct {

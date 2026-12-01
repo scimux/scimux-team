@@ -297,7 +297,11 @@ func (s *server) roomViews(seat string) ([]channelView, error) {
 	out := []channelView{}
 	for _, info := range infos {
 		if effectiveAccess(serverID, seat, info) != accessNone {
-			out = append(out, roomViewOf(info, seat, stamps))
+			v, err := s.roomView(info, seat, stamps)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, v)
 		}
 	}
 	return out, nil
@@ -323,12 +327,13 @@ func (s *server) leaveRoom(g gateResult, chat string) error {
 }
 
 type roomEntry struct {
-	Chat        string `json:"chat"`
-	Title       string `json:"title"`
-	Kind        string `json:"kind"`
-	CreatedAt   string `json:"created_at"`
-	MemberCount int    `json:"member_count"`
-	Joined      bool   `json:"joined"`
+	Chat        string     `json:"chat"`
+	Title       string     `json:"title"`
+	Kind        string     `json:"kind"`
+	CreatedAt   string     `json:"created_at"`
+	MemberCount int        `json:"member_count"`
+	Joined      bool       `json:"joined"`
+	Usage       *usageJSON `json:"usage,omitempty"`
 }
 
 type roomsResp struct {
@@ -403,14 +408,23 @@ func (s *server) listRooms(w http.ResponseWriter, r *http.Request) {
 			if kind == kindGeneral {
 				count = seats
 			}
-			out = append(out, roomEntry{
+			joined := effectiveAccess(serverID, seat.ID, info) != accessNone
+			entry := roomEntry{
 				Chat:        info.Chat,
 				Title:       info.Title,
 				Kind:        kind,
 				CreatedAt:   formatStamp(info.Created),
 				MemberCount: count,
-				Joined:      effectiveAccess(serverID, seat.ID, info) != accessNone,
-			})
+				Joined:      joined,
+			}
+			if joined {
+				u, err := roomUsageOf(rs, serverID, info.Chat)
+				if err != nil {
+					return err
+				}
+				entry.Usage = usageOf(u)
+			}
+			out = append(out, entry)
 		}
 		sort.Slice(out, func(i, j int) bool {
 			gi, gj := out[i].Kind == kindGeneral, out[j].Kind == kindGeneral
@@ -460,7 +474,10 @@ func (s *server) createRoom(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		view = roomViewOf(info, seat.ID, loadStamps(s.roomsDir))
+		view, err = s.roomView(info, seat.ID, loadStamps(s.roomsDir))
+		if err != nil {
+			return err
+		}
 		return nil
 	})
 	s.finish(w, err, http.StatusCreated, view)
@@ -500,7 +517,10 @@ func (s *server) renameRoom(w http.ResponseWriter, r *http.Request) {
 		// The title has changed, so a failed stamp write does not fail the
 		// rename (D-d, F2). Without a stamp the view carries no renamed_by.
 		stamps, _ := s.saveRename(rs, serverID, chat, g.seat.ID)
-		view = roomViewOf(info, g.seat.ID, stamps)
+		view, err = s.roomView(info, g.seat.ID, stamps)
+		if err != nil {
+			return err
+		}
 		return nil
 	})
 	s.finish(w, err, http.StatusOK, view)
@@ -542,7 +562,10 @@ func (s *server) joinRoom(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		}
-		view = roomViewOf(info, seat.ID, loadStamps(s.roomsDir))
+		view, err = s.roomView(info, seat.ID, loadStamps(s.roomsDir))
+		if err != nil {
+			return err
+		}
 		return nil
 	})
 	s.finish(w, err, http.StatusOK, view)
@@ -584,7 +607,10 @@ func (s *server) openDirect(w http.ResponseWriter, r *http.Request) {
 		} else if err != nil {
 			return err
 		}
-		view = roomViewOf(info, seat.ID, loadStamps(s.roomsDir))
+		view, err = s.roomView(info, seat.ID, loadStamps(s.roomsDir))
+		if err != nil {
+			return err
+		}
 		return nil
 	})
 	s.finish(w, err, status, view)
@@ -674,5 +700,21 @@ type usageJSON struct {
 
 // roomUsageOf reads a room's usage. A test replaces it to fail the read.
 var roomUsageOf = func(st *channel.Store, owner, chat string) (channel.Usage, error) {
-	return channel.Usage{}, nil
+	return st.Usage(owner, chat)
+}
+
+// usageOf is the wire form of a room's usage.
+func usageOf(u channel.Usage) *usageJSON {
+	return &usageJSON{LogBytes: u.LogBytes, LogMax: u.LogMax, BlobBytes: u.BlobBytes, BlobMax: u.BlobMax, Blobs: u.Blobs, BlobsMax: u.BlobsMax}
+}
+
+// roomView is the channel object of a room with its usage (G1b item 2).
+func (s *server) roomView(info channel.Info, caller string, stamps map[string]roomStamp) (channelView, error) {
+	u, err := roomUsageOf(s.rooms, info.Owner, info.Chat)
+	if err != nil {
+		return channelView{}, err
+	}
+	v := roomViewOf(info, caller, stamps)
+	v.Usage = usageOf(u)
+	return v, nil
 }
