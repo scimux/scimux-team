@@ -48,6 +48,7 @@ type roomParty struct {
 	*party
 	serverID string
 	roomsDir string
+	seed     byte
 }
 
 func newRoomParty(t *testing.T, opts channel.Options) *roomParty {
@@ -75,7 +76,10 @@ func (rp *roomParty) openRooms(t *testing.T, opts channel.Options) {
 	t.Cleanup(func() { rooms.Close() })
 	rp.h.rooms = rooms
 	rp.h.roomsDir = rp.roomsDir
-	rp.h.entropy = &seqReader{n: 9}
+	// Each reopen draws group IDs from a new sequence, so a reopened store never
+	// issues an ID that an earlier store already made.
+	rp.seed += 97
+	rp.h.entropy = &seqReader{n: rp.seed}
 }
 
 // chunkReader returns one fixed chunk per Read, so a test controls each draw.

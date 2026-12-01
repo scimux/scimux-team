@@ -43,6 +43,7 @@ func TestRoomUsageIsExactAfterPostsUploadsAndRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	callOK(t, rp.h, roomsPUT, "/v1/rooms/"+room.Chat+"/membership", ben, "")
 	callOK(t, rp.h, roomsPUT, base+"/blobs/"+roomBlobID("hello"), ada, "hello")
 	callOK(t, rp.h, roomsPUT, base+"/blobs/"+roomBlobID("world"), ben, "world")
 	callOK(t, rp.h, roomsPUT, base+"/blobs/"+roomBlobID("hello"), ada, "hello")
@@ -82,8 +83,14 @@ func TestRoomUsageIsExactAfterPostsUploadsAndRestart(t *testing.T) {
 			}
 		}
 	}
-	if seen[music.Chat] {
-		t.Fatal("ada has not joined music, so GET /v1/rooms does not list it")
+	// music is listed for every seat (D-f), but ada has not joined it: no usage.
+	if !seen[music.Chat] {
+		t.Fatal("GET /v1/rooms lists every group for every seat")
+	}
+	for _, r := range list.Rooms {
+		if r.Chat == music.Chat && r.Usage != nil {
+			t.Fatalf("a group the caller has not joined carries no usage: %+v", r.Usage)
+		}
 	}
 	rp.create(t, ada, inst(0x11), "main", "title-main")
 	if main := roomsUsage(t, rp, ada)["main"]; main.Usage != nil {
