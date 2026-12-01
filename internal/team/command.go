@@ -389,13 +389,17 @@ func serve(parent context.Context, addr, stateFlag, name string, stdout, stderr 
 	defer lock.Close()
 	// Revokes that landed while this process was stopped are applied before
 	// the listener accepts a request.
-	if err := reconcileStore(ch, func(id string) bool {
+	active := func(id string) bool {
 		_, ok := reg.Seat(id)
 		return ok
-	}); err != nil {
+	}
+	if err := reconcileStore(ch, active); err != nil {
 		return ioErr(err)
 	}
-	if err := ensureGeneral(rooms, reg.Server().ID); err != nil {
+	if err := sweepRooms(rooms, reg.Server().ID, active); err != nil {
+		return ioErr(err)
+	}
+	if err := ensureGeneralRoom(rooms, reg.Server().ID); err != nil {
 		return ioErr(err)
 	}
 	ln, err := net.Listen("tcp", addr)

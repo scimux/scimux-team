@@ -276,12 +276,19 @@ func (s *server) reconcile(skip []string) error {
 	if s.channels == nil {
 		return nil
 	}
-	return reconcileStore(s.channels, func(id string) bool {
+	active := func(id string) bool {
 		if _, ok := s.reg.Seat(id); !ok {
 			return false
 		}
 		return !containsID(skip, id)
-	})
+	}
+	if err := reconcileStore(s.channels, active); err != nil {
+		return err
+	}
+	if s.rooms == nil {
+		return nil
+	}
+	return sweepRooms(s.rooms, s.reg.Server().ID, active)
 }
 
 func containsID(ids []string, id string) bool {

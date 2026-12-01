@@ -465,16 +465,13 @@ func (s *server) renameRoom(w http.ResponseWriter, r *http.Request) {
 	}
 	var view channelView
 	err := s.withRegistry(func() error {
-		rs, serverID, err := s.roomStore()
-		if err != nil {
-			return err
-		}
+		// roomCheck already ran the store, visibility and kind checks for this
+		// request. The gate runs again, because the seat may be revoked while
+		// the body is read.
+		rs, serverID := s.rooms, s.reg.Server().ID
 		g, err := s.gate(r, serverID, chat, needRead, false)
 		if err != nil {
 			return err
-		}
-		if kindOf(chat) != kindGroup {
-			return errForbidden
 		}
 		if !validRoomTitle(req.Title) {
 			return channel.ErrInvalid
@@ -580,9 +577,37 @@ func (s *server) openDirect(w http.ResponseWriter, r *http.Request) {
 	s.finish(w, err, status, view)
 }
 
-// sweepRooms is the rooms' share of reconcile (D-j). Stub for the S3 red commit.
+// sweepRooms is the rooms' share of reconcile (D-j). A direct chat with an
+// inactive seat is deleted, and so is a group with no active member. Then
+// reconcile strips the inactive members of the groups that remain. general is
+// never deleted. A failed removal is returned, so the sweep stays due.
 func sweepRooms(st *channel.Store, serverID string, active func(string) bool) error {
-	return nil
+	infos, err := st.List(serverID)
+	if err != nil {
+		return err
+	}
+	for _, info := range infos {
+		kind := kindOf(info.Chat)
+		if kind == kindGeneral {
+			continue
+		}
+		live := 0
+		for _, m := range info.Members {
+			if active(m.Seat) {
+				live++
+			}
+		}
+		if (kind == kindDirect && live < len(info.Members)) || (kind == kindGroup && live == 0) {
+			// coverage-exempt: the removal of a chat directory fails only on a syscall error
+			if err := st.Delete(serverID, info.Chat); err != nil {
+				// coverage-exempt: the removal of a chat directory fails only on a syscall error
+				return err
+			}
+		}
+	}
+	return reconcileStore(st, func(id string) bool {
+		return id == serverID || active(id)
+	})
 }
 
 // ensureGeneralRoom is the start-up call that creates general. A test replaces
