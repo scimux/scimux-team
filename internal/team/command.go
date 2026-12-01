@@ -219,7 +219,7 @@ func admin(args []string, stateFlag, name, baseURL string, jsonOut bool, stdout,
 	case "revoke":
 		return cmdRevoke(reg, args[1], jsonOut, stdout)
 	default:
-		return cmdStatus(reg, jsonOut, stdout)
+		return cmdStatus(reg, dir, jsonOut, stdout)
 	}
 }
 
@@ -309,12 +309,14 @@ type codeJSON struct {
 }
 
 type statusJSON struct {
-	Codes    int    `json:"codes"`
-	Unused   int    `json:"unused"`
-	Redeemed int    `json:"redeemed"`
-	Revoked  int    `json:"revoked"`
-	Expired  int    `json:"expired"`
-	Log      string `json:"log"`
+	Codes     int        `json:"codes"`
+	Unused    int        `json:"unused"`
+	Redeemed  int        `json:"redeemed"`
+	Revoked   int        `json:"revoked"`
+	Expired   int        `json:"expired"`
+	Rooms     roomCounts `json:"rooms"`
+	RoomBytes int64      `json:"room_bytes"`
+	Log       string     `json:"log"`
 }
 
 func cmdRevoke(reg *registry.Registry, key string, jsonOut bool, stdout io.Writer) error {
@@ -338,21 +340,27 @@ func cmdRevoke(reg *registry.Registry, key string, jsonOut bool, stdout io.Write
 	return nil
 }
 
-func cmdStatus(reg *registry.Registry, jsonOut bool, stdout io.Writer) error {
+func cmdStatus(reg *registry.Registry, dir string, jsonOut bool, stdout io.Writer) error {
 	st := reg.Status()
+	rooms, roomBytes, err := roomsSummary(dir)
+	if err != nil {
+		return ioErr(err)
+	}
 	out := statusJSON{
-		Codes:    st.Codes,
-		Unused:   st.Unused,
-		Redeemed: st.Redeemed,
-		Revoked:  st.Revoked,
-		Expired:  st.Expired,
-		Log:      reg.Path(),
+		Codes:     st.Codes,
+		Unused:    st.Unused,
+		Redeemed:  st.Redeemed,
+		Revoked:   st.Revoked,
+		Expired:   st.Expired,
+		Rooms:     rooms,
+		RoomBytes: roomBytes,
+		Log:       reg.Path(),
 	}
 	if jsonOut {
 		return writeJSONValue(stdout, out)
 	}
-	_, err := fmt.Fprintf(stdout, "codes: %d\nunused: %d\nredeemed: %d\nrevoked: %d\nexpired: %d\nlog: %s\n",
-		out.Codes, out.Unused, out.Redeemed, out.Revoked, out.Expired, out.Log)
+	_, err = fmt.Fprintf(stdout, "codes: %d\nunused: %d\nredeemed: %d\nrevoked: %d\nexpired: %d\nrooms: general %d, groups %d, direct %d\nroom bytes: %d\nlog: %s\n",
+		out.Codes, out.Unused, out.Redeemed, out.Revoked, out.Expired, out.Rooms.General, out.Rooms.Groups, out.Rooms.Direct, out.RoomBytes, out.Log)
 	return ioErr(err)
 }
 

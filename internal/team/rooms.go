@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -717,4 +718,91 @@ func (s *server) roomView(info channel.Info, caller string, stamps map[string]ro
 	v := roomViewOf(info, caller, stamps)
 	v.Usage = usageOf(u)
 	return v, nil
+}
+
+// roomCounts are the rooms of a state directory, by kind (G1b item 3).
+type roomCounts struct {
+	General int `json:"general"`
+	Groups  int `json:"groups"`
+	Direct  int `json:"direct"`
+}
+
+// roomsSummary counts the rooms under <state>/rooms and the bytes of their
+// logs and blobs. It only reads: it takes no lock and writes nothing, so it is
+// safe while a server holds the same state directory. A directory without
+// channel.json is not a room.
+func roomsSummary(stateDir string) (roomCounts, int64, error) {
+	var counts roomCounts
+	var total int64
+	root := filepath.Join(stateDir, "rooms", "channels")
+	owners, err := os.ReadDir(root)
+	if errors.Is(err, fs.ErrNotExist) {
+		return counts, 0, nil
+	}
+	if err != nil {
+		return counts, 0, err
+	}
+	for _, owner := range owners {
+		if !owner.IsDir() {
+			continue
+		}
+		chats, err := os.ReadDir(filepath.Join(root, owner.Name()))
+		if err != nil {
+			return counts, 0, err
+		}
+		for _, chat := range chats {
+			dir := filepath.Join(root, owner.Name(), chat.Name())
+			if !chat.IsDir() {
+				continue
+			}
+			if _, err := os.Stat(filepath.Join(dir, "channel.json")); err != nil {
+				continue
+			}
+			switch kindOf(chat.Name()) {
+			case kindGeneral:
+				counts.General++
+			case kindGroup:
+				counts.Groups++
+			case kindDirect:
+				counts.Direct++
+			}
+			size, err := chatBytes(dir)
+			if err != nil {
+				return counts, 0, err
+			}
+			total += size
+		}
+	}
+	return counts, total, nil
+}
+
+// chatBytes sums the mirror and comments logs and the regular files of blobs/.
+// A chat without blobs/ has none.
+func chatBytes(dir string) (int64, error) {
+	var total int64
+	for _, name := range []string{"mirror.jsonl", "comments.jsonl"} {
+		info, err := os.Stat(filepath.Join(dir, name))
+		if err != nil {
+			return 0, err
+		}
+		total += info.Size()
+	}
+	blobs, err := os.ReadDir(filepath.Join(dir, "blobs"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return total, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	for _, b := range blobs {
+		if !b.Type().IsRegular() {
+			continue
+		}
+		info, err := b.Info()
+		if err != nil {
+			return 0, err
+		}
+		total += info.Size()
+	}
+	return total, nil
 }
