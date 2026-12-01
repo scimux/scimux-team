@@ -383,8 +383,13 @@ on the server, ignoring case.
   chats are never listed. `member_count` of general is the number of seats that
   can authenticate. `joined` is true for general and for the groups the caller
   is in. A room the caller has joined also carries `usage` (below).
-  `capable_seats` lists, sorted, the seats that have asked for `rooms=1` since
-  the server started and are still registered; it is kept in memory only.
+  `capable_seats` is always present: it lists, sorted, the seats that have asked
+  for `rooms=1` and are still registered, and is `[]` when there are none. The
+  set is kept in `rooms/capable.json` (a seat is written when it is first seen;
+  a missing or damaged file means no seats) and is pruned of revoked seats on
+  the server's sweep. A seat that has never asked is not listed, so a client
+  reads an absent `capable_seats` as an old server and an empty one as a server
+  with no capable seats yet.
 - `POST /v1/rooms` `{"title":"..."}` creates a group whose only member is the
   caller. It answers `201` with the room object.
 - `PUT /v1/rooms/{chat}` `{"title":"..."}` renames a group. Only its members may

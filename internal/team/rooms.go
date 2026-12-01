@@ -366,7 +366,14 @@ func (s *server) noteCapable(seat string) {
 	if s.capable == nil {
 		s.capable = map[string]bool{}
 	}
+	if s.capable[seat] {
+		return
+	}
 	s.capable[seat] = true
+	if s.roomsDir != "" {
+		// A failed write keeps the seat in memory and does not fail the answer.
+		_ = writeCapable(s.roomsDir, s.capable)
+	}
 }
 
 // capableSeats lists the remembered seats that are still registered, sorted.
@@ -772,11 +779,77 @@ func roomsSummary(stateDir string) (roomCounts, int64, error) {
 // when a seat is first seen, and pruned on the sweep.
 const capableName = "capable.json"
 
-// red stubs for D2 (replaced in the green commit)
-func loadCapable(dir string) map[string]bool { return map[string]bool{} }
+// maxCapableBytes bounds capable.json. A larger file is damage.
+const maxCapableBytes = 1 << 16
 
-func writeCapable(dir string, seats map[string]bool) error { return nil }
+// loadCapable reads capable.json. A missing, oversized, unreadable or damaged file
+// means no seats; the next change rewrites it.
+func loadCapable(dir string) map[string]bool {
+	out := map[string]bool{}
+	path := filepath.Join(dir, capableName)
+	info, err := os.Stat(path)
+	if err != nil || info.Size() > maxCapableBytes {
+		return out
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return out
+	}
+	var seats []string
+	if err := json.Unmarshal(data, &seats); err != nil {
+		return out
+	}
+	for _, seat := range seats {
+		out[seat] = true
+	}
+	return out
+}
 
-func (s *server) restoreCapable(active func(string) bool) {}
+// writeCapable replaces capable.json with the sorted seats, through a temporary
+// file, as renames.json is written.
+func writeCapable(dir string, seats map[string]bool) error {
+	list := make([]string, 0, len(seats))
+	for seat := range seats {
+		list = append(list, seat)
+	}
+	sort.Strings(list)
+	data, err := json.Marshal(list)
+	// coverage-exempt: a slice of plain strings cannot fail to encode
+	if err != nil {
+		// coverage-exempt: a slice of plain strings cannot fail to encode
+		return err
+	}
+	path := filepath.Join(dir, capableName)
+	if err := os.WriteFile(path+".tmp", data, 0o600); err != nil {
+		return err
+	}
+	// coverage-exempt: the rename fails only on a syscall error
+	if err := os.Rename(path+".tmp", path); err != nil {
+		// coverage-exempt: the rename fails only on a syscall error
+		return err
+	}
+	return nil
+}
 
-func (s *server) pruneCapable(active func(string) bool) {}
+// restoreCapable loads the capable seats from the rooms directory at start and
+// drops the ones that are no longer registered.
+func (s *server) restoreCapable(active func(string) bool) {
+	s.capable = loadCapable(s.roomsDir)
+	s.pruneCapable(active)
+}
+
+// pruneCapable drops the seats that are no longer registered, on the sweep. The
+// file is rewritten only when the set changes.
+func (s *server) pruneCapable(active func(string) bool) {
+	changed := false
+	for seat := range s.capable {
+		if !active(seat) {
+			delete(s.capable, seat)
+			changed = true
+		}
+	}
+	if changed && s.roomsDir != "" {
+		// A failed write is retried at the next change; the memory is right now.
+		_ = writeCapable(s.roomsDir, s.capable)
+	}
+}

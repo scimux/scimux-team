@@ -287,6 +287,7 @@ func (s *server) reconcile(skip []string) error {
 	if err := reconcileStore(s.channels, active); err != nil {
 		return err
 	}
+	s.pruneCapable(active)
 	if s.rooms == nil {
 		return nil
 	}

@@ -428,6 +428,7 @@ func serve(parent context.Context, addr, stateFlag, name string, limits roomLimi
 	h.channels = ch
 	h.rooms = rooms
 	h.roomsDir = roomsDir
+	h.restoreCapable(active)
 	srv := newHTTPServer(h)
 	if _, err := fmt.Fprintf(stdout, "scimux-team listening on http://%s\n", ln.Addr()); err != nil {
 		ln.Close()
