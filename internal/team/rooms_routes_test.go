@@ -341,7 +341,14 @@ func TestRenameStampFileIsDamageTolerant(t *testing.T) {
 	restore := writeStampsFile
 	t.Cleanup(func() { writeStampsFile = restore })
 	writeStampsFile = func(string, []byte) error { return fmt.Errorf("disk") }
-	expectInternal(t, rp.h, roomsPUT, "/v1/rooms/"+room.Chat, ada, `{"title":"seminar 3"}`)
+	// A failed stamp write does not fail the rename (F2): the title changed.
+	var renamed roomJSON
+	if err := json.Unmarshal([]byte(callOK(t, rp.h, roomsPUT, "/v1/rooms/"+room.Chat, ada, `{"title":"seminar 3"}`)), &renamed); err != nil {
+		t.Fatal(err)
+	}
+	if renamed.Title != "seminar 3" || renamed.RenamedBy != "" {
+		t.Fatalf("a failed stamp write keeps the rename and carries no stamp: %+v", renamed)
+	}
 	writeStampsFile = restore
 }
 

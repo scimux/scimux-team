@@ -64,7 +64,10 @@ func TestRoomSeamFailuresAreInternal(t *testing.T) {
 	marshal := marshalJSON
 	t.Cleanup(func() { marshalJSON = marshal })
 	marshalJSON = func(any) ([]byte, error) { return nil, errors.New("marshal") }
-	expectInternal(t, rp.h, http.MethodPut, "/v1/rooms/"+room.Chat, ada, `{"title":"x"}`)
+	// The stamp cannot be encoded, but the title changed: the rename answers 200 (F2).
+	if status, _, body := call(rp.h, http.MethodPut, "/v1/rooms/"+room.Chat, ada, `{"title":"x"}`); status != http.StatusOK || !strings.Contains(string(body), `"title":"x"`) {
+		t.Fatalf("rename with an unencodable stamp %d %s", status, body)
+	}
 	marshalJSON = marshal
 
 	rp.h.entropy = &chunkReader{}
