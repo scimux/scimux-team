@@ -270,7 +270,8 @@ func (s *server) saveRename(rs *channel.Store, serverID, chat, seat string) (map
 		}
 	}
 	keep[chat] = roomStamp{By: seat, At: formatStamp(nowFn())}
-	data, err := marshalJSON(keep)
+	// coverage-exempt: a map of plain strings cannot fail to encode
+	data, err := json.Marshal(keep)
 	if err != nil {
 		return nil, err
 	}
@@ -495,10 +496,9 @@ func (s *server) renameRoom(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		stamps, err := s.saveRename(rs, serverID, chat, g.seat.ID)
-		if err != nil {
-			return err
-		}
+		// The title has changed, so a failed stamp write does not fail the
+		// rename (D-d, F2). Without a stamp the view carries no renamed_by.
+		stamps, _ := s.saveRename(rs, serverID, chat, g.seat.ID)
 		view = roomViewOf(info, g.seat.ID, stamps)
 		return nil
 	})
