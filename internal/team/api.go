@@ -258,6 +258,11 @@ func (s *server) register(w http.ResponseWriter, r *http.Request) {
 		if beforeRegister != nil {
 			beforeRegister()
 		}
+		// The server ID is public and is never a seat (F1). Refused before the
+		// join code is looked at, so the code stays unused.
+		if req.InstallationID == s.reg.Server().ID {
+			return registry.ErrInvalid
+		}
 		var revoked []string
 		var regErr error
 		token, revoked, regErr = s.reg.Register(req.JoinCode, req.InstallationID, req.Name)
@@ -316,7 +321,12 @@ func authenticate(reg *registry.Registry, r *http.Request) (registry.Seat, bool)
 	if !strings.HasPrefix(value, prefix) {
 		return registry.Seat{}, false
 	}
-	return reg.Authenticate(value[len(prefix):])
+	seat, ok := reg.Authenticate(value[len(prefix):])
+	// The server ID is public. A seat that holds it is never authenticated (F1).
+	if !ok || seat.ID == reg.Server().ID {
+		return registry.Seat{}, false
+	}
+	return seat, true
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request, dst any) bool {

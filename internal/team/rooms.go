@@ -160,6 +160,18 @@ func authedSeat(reg *registry.Registry, r *http.Request) (registry.Seat, error) 
 	return seat, nil
 }
 
+// seatCount is the number of registered seats. The server ID is never a seat
+// (F1), so an older registry that holds one does not count it.
+func (s *server) seatCount() int {
+	n := 0
+	for _, seat := range s.reg.Seats() {
+		if seat.ID != s.reg.Server().ID {
+			n++
+		}
+	}
+	return n
+}
+
 // roomStore returns the rooms store and the server ID that owns it.
 func (s *server) roomStore() (*channel.Store, string, error) {
 	if s.rooms == nil {
@@ -378,7 +390,7 @@ func (s *server) listRooms(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		seats := len(s.reg.Seats())
+		seats := s.seatCount()
 		out := []roomEntry{}
 		for _, info := range infos {
 			kind := kindOf(info.Chat)

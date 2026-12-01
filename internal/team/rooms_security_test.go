@@ -2,6 +2,7 @@ package team
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/scimux/scimux-team/internal/channel"
@@ -58,4 +59,8 @@ func TestSeatWithTheServerIDIsNeverAuthenticated(t *testing.T) {
 		}
 	}
 	callOK(t, rp.h, http.MethodGet, general+"/mirror", ada, "")
+	// general counts the seats that can authenticate: ada only.
+	if got := callOK(t, rp.h, http.MethodGet, "/v1/rooms", ada, ""); !strings.Contains(got, `"member_count":1,"joined":true`) {
+		t.Fatalf("general counts the server-ID seat: %s", got)
+	}
 }
