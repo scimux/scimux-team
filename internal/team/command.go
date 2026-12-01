@@ -103,6 +103,11 @@ func run(parent context.Context, args []string, version string, stdout, stderr i
 	baseURL := fs.String("url", "", "base URL printed as a join link by issue")
 	jsonOut := fs.Bool("json", false, "machine-readable JSON output")
 	showVersion := fs.Bool("version", false, "print version and exit")
+	limits := defaultRoomLimits()
+	fs.IntVar(&limits.logMiB, "room-log-mib", limits.logMiB, "limit of a group's comments log, in MiB")
+	fs.IntVar(&limits.blobMiB, "room-blob-mib", limits.blobMiB, "limit of a room's blobs, in MiB")
+	fs.IntVar(&limits.blobs, "room-blobs", limits.blobs, "most blobs in one room")
+	fs.IntVar(&limits.rooms, "rooms", limits.rooms, "most rooms (groups and direct chats) on the server")
 	if err := fs.Parse(args); err != nil {
 		return usageErr(err)
 	}
@@ -117,7 +122,10 @@ func run(parent context.Context, args []string, version string, stdout, stderr i
 	}
 	rest := fs.Args()
 	if len(rest) == 0 {
-		return serve(parent, *addr, *stateFlag, *name, stdout, stderr)
+		if err := limits.validate(); err != nil {
+			return usageErr(err)
+		}
+		return serve(parent, *addr, *stateFlag, *name, limits, stdout, stderr)
 	}
 	return admin(rest, *stateFlag, *name, *baseURL, *jsonOut, stdout, stderr)
 }
@@ -353,7 +361,7 @@ func writeJSONValue(w io.Writer, v any) error {
 	return ioErr(enc.Encode(v))
 }
 
-func serve(parent context.Context, addr, stateFlag, name string, stdout, stderr io.Writer) error {
+func serve(parent context.Context, addr, stateFlag, name string, limits roomLimits, stdout, stderr io.Writer) error {
 	dir, err := resolveState(stateFlag)
 	if err != nil {
 		return err
@@ -377,7 +385,9 @@ func serve(parent context.Context, addr, stateFlag, name string, stdout, stderr 
 	}
 	// Rooms draw from crypto/rand, not the test entropy seam, which the registry
 	// uses for its own identifiers.
-	rooms, err := openRoomStore(roomsDir, channel.Options{Now: nowFn})
+	roomOpts := roomStoreOptions(limits)
+	roomOpts.Now = nowFn
+	rooms, err := openRoomStore(roomsDir, roomOpts)
 	if err != nil {
 		return ioErr(err)
 	}

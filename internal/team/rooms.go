@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -626,13 +627,37 @@ func sweepRooms(st *channel.Store, serverID string, active func(string) bool) er
 // it to stop the server at start-up.
 var ensureGeneralRoom = ensureGeneral
 
-// roomLimits are the -room-* flags (G1b item 1). Stubs for the red commit.
+// roomLimits are the -room-* flags of the server start (G1b item 1).
 type roomLimits struct {
 	logMiB, blobMiB, blobs, rooms int
 }
 
-func defaultRoomLimits() roomLimits { return roomLimits{} }
+// defaultRoomLimits are the flag defaults (plan §2.2).
+func defaultRoomLimits() roomLimits {
+	return roomLimits{logMiB: 1024, blobMiB: 4096, blobs: 65536, rooms: 4096}
+}
 
-func (l roomLimits) validate() error { return nil }
+// validate refuses a limit below 1. The message names the flag.
+func (l roomLimits) validate() error {
+	checks := []struct {
+		name string
+		v    int
+	}{{"-room-log-mib", l.logMiB}, {"-room-blob-mib", l.blobMiB}, {"-room-blobs", l.blobs}, {"-rooms", l.rooms}}
+	for _, c := range checks {
+		if c.v < 1 {
+			return fmt.Errorf("%s must be at least 1", c.name)
+		}
+	}
+	return nil
+}
 
-func roomStoreOptions(l roomLimits) channel.Options { return channel.Options{} }
+// roomStoreOptions maps the flags onto the rooms store. The store's other
+// options keep their defaults; the clock is set by the caller.
+func roomStoreOptions(l roomLimits) channel.Options {
+	return channel.Options{
+		MaxLogBytes:         int64(l.logMiB) << 20,
+		MaxBlobBytes:        int64(l.blobMiB) << 20,
+		MaxBlobsPerChannel:  l.blobs,
+		MaxChannelsPerOwner: l.rooms,
+	}
+}
