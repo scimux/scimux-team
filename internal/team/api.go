@@ -69,10 +69,15 @@ type seatJSON struct {
 type server struct {
 	reg         *registry.Registry
 	channels    *channel.Store
+	rooms       *channel.Store
+	roomsDir    string
+	entropy     io.Reader
 	mu          sync.Mutex
 	mux         *http.ServeMux
 	cleanupDue  bool
 	cleanupSkip []string
+	// capable holds the seats that asked for rooms since start (G1b item 4).
+	capable map[string]bool
 }
 
 // beforeRegister, when set, runs after Refresh and before Register.
@@ -106,6 +111,11 @@ func newHandler(reg *registry.Registry) *server {
 	mux.HandleFunc("POST /v1/channels/{owner}/{chat}/mirror", s.postMirror)
 	mux.HandleFunc("GET /v1/channels/{owner}/{chat}/comments", s.getComments)
 	mux.HandleFunc("POST /v1/channels/{owner}/{chat}/comments", s.postComments)
+	mux.HandleFunc("GET /v1/rooms", s.listRooms)
+	mux.HandleFunc("POST /v1/rooms", s.createRoom)
+	mux.HandleFunc("PUT /v1/rooms/{chat}", s.renameRoom)
+	mux.HandleFunc("PUT /v1/rooms/{chat}/membership", s.joinRoom)
+	mux.HandleFunc("PUT /v1/direct/{seat}", s.openDirect)
 	mux.HandleFunc("/", s.notFound)
 	s.mux = mux
 	return s
@@ -231,6 +241,7 @@ func (s *server) hello(w http.ResponseWriter, r *http.Request) {
 	})
 	if err == nil {
 		w.Header().Set("Scimux-Blob-Generation", "1")
+		w.Header().Set("Scimux-Rooms", "1")
 	}
 	s.finish(w, err, http.StatusOK, helloResp{
 		Protocol: 1,
@@ -248,6 +259,11 @@ func (s *server) register(w http.ResponseWriter, r *http.Request) {
 	err := s.withRegistry(func() error {
 		if beforeRegister != nil {
 			beforeRegister()
+		}
+		// The server ID is public and is never a seat (F1). Refused before the
+		// join code is looked at, so the code stays unused.
+		if req.InstallationID == s.reg.Server().ID {
+			return registry.ErrInvalid
 		}
 		var revoked []string
 		var regErr error
@@ -307,7 +323,12 @@ func authenticate(reg *registry.Registry, r *http.Request) (registry.Seat, bool)
 	if !strings.HasPrefix(value, prefix) {
 		return registry.Seat{}, false
 	}
-	return reg.Authenticate(value[len(prefix):])
+	seat, ok := reg.Authenticate(value[len(prefix):])
+	// The server ID is public. A seat that holds it is never authenticated (F1).
+	if !ok || seat.ID == reg.Server().ID {
+		return registry.Seat{}, false
+	}
+	return seat, true
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
@@ -356,6 +377,8 @@ func writeMapped(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusInsufficientStorage, "quota")
 	case errors.Is(err, errUnknownMember):
 		writeError(w, http.StatusUnprocessableEntity, "unknown_member")
+	case errors.Is(err, errTitleTaken):
+		writeError(w, http.StatusConflict, "title_taken")
 	default:
 		writeError(w, http.StatusInternalServerError, "internal")
 	}

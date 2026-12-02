@@ -324,12 +324,12 @@ func TestStatusHumanAndJSON(t *testing.T) {
 	entropy = cat(rep(0x01, 16))
 	logPath := filepath.Join(dir, "registry.jsonl")
 	stdout, stderr, code, err := runCmd("-state-dir", dir, "status")
-	want := "codes: 0\nunused: 0\nredeemed: 0\nrevoked: 0\nexpired: 0\nlog: " + logPath + "\n"
+	want := "codes: 0\nunused: 0\nredeemed: 0\nrevoked: 0\nexpired: 0\nrooms: general 0, groups 0, direct 0\nroom bytes: 0\nlog: " + logPath + "\n"
 	if err != nil || code != exitOK || stdout != want || stderr != "" {
 		t.Fatalf("status %d %v\n got %q\nwant %q", code, err, stdout, want)
 	}
 	stdout, stderr, code, err = runCmd("-state-dir", dir, "-json", "status")
-	want = `{"codes":0,"unused":0,"redeemed":0,"revoked":0,"expired":0,"log":"` + logPath + `"}` + "\n"
+	want = `{"codes":0,"unused":0,"redeemed":0,"revoked":0,"expired":0,"rooms":{"general":0,"groups":0,"direct":0},"room_bytes":0,"log":"` + logPath + `"}` + "\n"
 	if err != nil || code != exitOK || stdout != want || stderr != "" {
 		t.Fatalf("json status %d %v %q", code, err, stdout)
 	}
@@ -346,13 +346,13 @@ func TestStatusHumanAndJSON(t *testing.T) {
 	a, _, _ := issueThree(t, full)
 	entropy = bytes.NewReader(nil)
 	stdout, _, code, err = runCmd("-state-dir", full, "status")
-	want = "codes: 3\nunused: 1\nredeemed: 1\nrevoked: 1\nexpired: 0\nlog: " + filepath.Join(full, "registry.jsonl") + "\n"
+	want = "codes: 3\nunused: 1\nredeemed: 1\nrevoked: 1\nexpired: 0\nrooms: general 0, groups 0, direct 0\nroom bytes: 0\nlog: " + filepath.Join(full, "registry.jsonl") + "\n"
 	if err != nil || code != exitOK || stdout != want {
 		t.Fatalf("full status %d %v\n got %q\nwant %q", code, err, stdout, want)
 	}
 	nowFn = func() time.Time { return a.expires }
 	stdout, _, code, err = runCmd("-state-dir", full, "-json", "status")
-	want = `{"codes":3,"unused":0,"redeemed":1,"revoked":1,"expired":1,"log":"` + filepath.Join(full, "registry.jsonl") + `"}` + "\n"
+	want = `{"codes":3,"unused":0,"redeemed":1,"revoked":1,"expired":1,"rooms":{"general":0,"groups":0,"direct":0},"room_bytes":0,"log":"` + filepath.Join(full, "registry.jsonl") + `"}` + "\n"
 	if err != nil || code != exitOK || stdout != want {
 		t.Fatalf("expired status %d %v\n got %q\nwant %q", code, err, stdout, want)
 	}

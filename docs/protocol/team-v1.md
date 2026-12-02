@@ -47,6 +47,7 @@ An error response is `{"error":"<code>"}` with one of these codes:
 | 413 | `too_large` | Body over 16 MiB, an entry body over 4 MiB, or a blob over 4 MiB |
 | 422 | `unknown_member` | A member list names a seat that is not registered |
 | 500 | `internal` | The server could not read or write its state |
+| 409 | `title_taken` | A room title that another room of the server has, ignoring case |
 | 507 | `quota` | A seat, channel, log or blob limit is reached |
 
 Checks run in this order: authentication, then whether the caller can see
@@ -169,7 +170,8 @@ and `comments_last` are the highest sequence numbers, or `0` for an empty
 log. `generation` is chosen at random when the channel is created. A client
 that sees a different generation for a known channel discards its read
 positions for it. `members` is present only when the caller is the owner;
-it is ordered by seat.
+it is ordered by seat. A room (section 10) also carries `kind`, and its
+`members` are shown to every caller who can see it.
 
 ### `GET /v1/channels`
 
@@ -351,3 +353,137 @@ that uploaded it leaves the channel, leaves the server or is revoked,
 unless that seat owned the channel. An unreferenced blob, including one left
 after an interrupted publication, remains within the channel limits until
 channel removal; the relay does not interpret entries as file references.
+
+## 10. Rooms
+
+A room is a channel whose owner is the server's own ID. Rooms answer the
+same routes as channels (section 6) and use the same logs, blobs and
+generations. Ordinary channels and their routes behave exactly as in
+sections 1 to 9. A seat that does not send `rooms=1` never sees a room.
+
+### Kinds and chat IDs
+
+The chat ID encodes the kind:
+
+| Kind | Chat ID | Members |
+| --- | --- | --- |
+| `general` | `0000000000000000` | every registered seat, with write access; none stored |
+| `group` | 16 random lower-case hex digits; the first is not `d`, and they are not all zero | explicit, at most 200 |
+| `direct` | `d` followed by the first 15 hex digits of SHA-256 of the two seat IDs, lower one first; a chat with yourself uses one ID twice | the two seats, or one seat for a chat with yourself |
+
+`general` exists from the server's start. A direct chat has no title (`""`).
+A group title is 1 to 80 bytes of UTF-8, has no control character, and has
+no leading or trailing space. Titles of general and of groups are unique
+on the server, ignoring case.
+
+### Routes
+
+- `GET /v1/rooms` answers `{"rooms":[{"chat","title","kind","created_at","member_count","joined"}],"capable_seats":[...]}`.
+  General comes first, then groups by title (ignoring case), then chat. Direct
+  chats are never listed. `member_count` of general is the number of seats that
+  can authenticate. `joined` is true for general and for the groups the caller
+  is in. A room the caller has joined also carries `usage` (below).
+  `capable_seats` is always present: it lists, sorted, the seats that have asked
+  for `rooms=1` and are still registered, and is `[]` when there are none. The
+  set is kept in `rooms/capable.json` (a seat is written when it is first seen;
+  a missing or damaged file means no seats) and is pruned of revoked seats on
+  the server's sweep. A seat that has never asked is not listed, so a client
+  reads an absent `capable_seats` as an old server and an empty one as a server
+  with no capable seats yet.
+- `POST /v1/rooms` `{"title":"..."}` creates a group whose only member is the
+  caller. It answers `201` with the room object.
+- `PUT /v1/rooms/{chat}` `{"title":"..."}` renames a group. Only its members may
+  rename it; the rename is stamped with `renamed_by` (the caller's seat ID) and
+  `renamed_at`. A failure to write the stamp does not fail the rename: it
+  answers `200` with the new title and no stamp.
+- `PUT /v1/rooms/{chat}/membership` joins a group, with no body. It is
+  idempotent. General answers `200` and changes nothing. Answers `200` with the
+  room object.
+- `PUT /v1/direct/{seat}` opens the direct chat between the caller and `seat`,
+  with no body. `201` when it was created, `200` when it exists. The seat may be
+  the caller.
+- `DELETE /v1/channels/{server}/{chat}/membership` leaves a group. When the last
+  member leaves, the group is deleted with its logs and blobs.
+- `GET /v1/channels?rooms=1` (exactly one `rooms=1`) lists the ordinary
+  channels as in section 6, then the rooms the caller can see: general first,
+  then the others by chat. Any other `rooms` value is ignored.
+- Every route of section 6 that names a room by `{owner}` = server ID uses
+  the room rules below. A missing room and a room the caller cannot see are
+  both `not_found`.
+
+### Room rules
+
+The checks run in the order authentication, visibility, permission, content.
+
+| Request on a room | Result |
+| --- | --- |
+| read the mirror, read or post comments, read or write blobs, by a member (any seat, for general) | allowed |
+| by a member: append to the mirror, `PUT` or `DELETE` the room, `PUT .../members` | `403 forbidden` |
+| leave general or a direct chat | `403 forbidden` |
+| rename general or a direct chat | `403 forbidden` |
+| join a direct chat | `404 not_found` |
+| any route by a seat that is not a member of a group or direct chat | `404 not_found` |
+
+A seat that holds the server's ID is never authenticated. The server ID is
+public, so no seat may be registered with it: `POST /v1/register` with
+`installation_id` equal to the server ID is `400 bad_request`, and the join
+code is not used up.
+
+### Room objects
+
+A room object is the channel object of section 6, plus:
+
+- `kind`: `general`, `group` or `direct`;
+- `members`: the stored members, shown to every caller who can see the room;
+  general has none, so the field is absent;
+- `renamed_by` and `renamed_at`, when a rename stamp exists;
+- `usage`: `{"log_bytes","log_max","blob_bytes","blob_max","blobs","blobs_max"}`.
+  `log_bytes` is the size of the comments log. `blob_bytes` and `blobs` count
+  each stored blob once, so a repeated upload does not count twice. `*_max`
+  are the room limits. The figures are exact after a restart.
+
+Ordinary channel objects never carry `kind`, `renamed_*` or `usage`.
+
+### Limits
+
+The operator sets four limits at start, with flags. Each must be at least 1;
+a smaller value is a usage error.
+
+| Flag | Default | Limit |
+| --- | --- | --- |
+| `-room-log-mib` | 1024 | the comments log of one room, in MiB |
+| `-room-blob-mib` | 4096 | the blob bytes of one room, in MiB |
+| `-room-blobs` | 65536 | the blobs of one room |
+| `-rooms` | 4096 | the rooms on the server (general, groups and direct chats) |
+
+A post or upload past a room's log or blob limit is `507 quota`. So is a
+create or direct chat past `-rooms`. A group holds at most 200 members; a join
+that would pass that is `507 quota`. The per-entry and per-blob limits of
+section 7 and section 9 still apply.
+
+### Titles and errors
+
+- A create or rename whose title is not allowed is `400 bad_request`.
+- A title another room of the server has, ignoring case, is `409 title_taken`.
+  A group may be renamed to another capitalisation of its own title.
+- `PUT /v1/direct/{seat}` with a seat that is not registered is `422 unknown_member`;
+  a malformed seat is `400 bad_request`.
+
+### Leaving, revocation and the status
+
+- A member who leaves a group is removed from it. The last member's leave
+  deletes the group, with its logs and blobs.
+- A revoked seat (section 5, `DELETE /v1/seat`, or an operator revoke) is removed
+  from every room. A group left with no member is deleted. A direct chat with a
+  revoked seat is deleted, and so is a chat with yourself. General is never
+  deleted.
+- The server's start-up does the same sweep before it accepts a request.
+
+### Compatibility
+
+A seat that does not send `rooms=1` sees the answer of section 6, unchanged.
+A seat that does not know this section ignores the `Scimux-Rooms: 1` header
+that `GET /v1/hello` sends beside `Scimux-Blob-Generation: 1`. The hello body
+is unchanged. A server without this section answers `404` for the room routes,
+and its channel answers are the same as before. Rooms it never created stay
+in `<state>/rooms/`, which it leaves untouched.

@@ -92,7 +92,10 @@ func (s *server) deleteMembership(w http.ResponseWriter, r *http.Request) {
 		if g.seat.ID == owner {
 			return errForbidden
 		}
-		return s.channels.RemoveMember(owner, chat, g.seat.ID)
+		if owner == s.reg.Server().ID {
+			return s.leaveRoom(g, chat)
+		}
+		return s.storeFor(owner).RemoveMember(owner, chat, g.seat.ID)
 	})
 	s.finish(w, err, http.StatusNoContent, nil)
 }
